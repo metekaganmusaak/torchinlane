@@ -72,4 +72,29 @@ void main() {
     expect(loaded.ios.itcTeamId, '123456');
     expect(loaded.changelogs.dir, 'custom notes');
   });
+  test('keys are written 0600 and never outside the project or ~/.torchinlane',
+      () {
+    final file = Credentials(project).import(
+        'ios', '-----BEGIN PRIVATE KEY-----\nX\n-----END PRIVATE KEY-----\n');
+    if (!Platform.isWindows) {
+      expect(file.statSync().mode & 0x1ff, 0x180);
+    }
+    final editor = YamlEditor(project.torchinlaneConfigFile.readAsStringSync());
+    editor.update(['android', 'service_account_json'], '../../outside.json');
+    project.torchinlaneConfigFile.writeAsStringSync(editor.toString());
+    expect(
+        () => Credentials(project).import(
+            'android',
+            jsonEncode({
+              'type': 'service_account',
+              'client_email': 'test@example.com',
+              'private_key': 'PRIVATE'
+            })),
+        throwsStateError);
+    expect(
+        () =>
+            Credentials.validateContents('android', '{"private_key": "SECRET'),
+        throwsA(isA<FormatException>()
+            .having((e) => e.message, 'message', isNot(contains('SECRET')))));
+  });
 }

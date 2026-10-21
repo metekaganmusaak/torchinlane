@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.4.0
+
+Run `torchinlane update -y` in each app: the Fastfiles, ChangelogHelper and `scripts/build.sh` changed.
+See [migration](doc/migration.md).
+
+- `torchinlane credentials setup` sets up store access with as few manual steps as the stores allow:
+  - App Store Connect: logs in with an Account Holder/Admin Apple ID (fastlane asks for the password and
+    two-factor code; the password is not stored), creates a team API key (App Manager, or `--apple-role admin`),
+    downloads the `.p8` and saves the Key ID and Issuer ID. If that fails it opens the keys page, imports
+    `AuthKey_<KEYID>.p8` from `~/Downloads` when it appears and asks only for the Issuer ID.
+  - Google Play: one browser sign-in (Google Cloud CLI) creates the Cloud project, enables the Play API, creates
+    the service account and key, and invites it to Play Console with release and store-listing permissions for
+    this app. The developer ID is pasted once (any Play Console URL works) and saved.
+- `init` reads the bundle ID, Team ID and package name from Xcode/Gradle, no longer asks for API key IDs, asks
+  which languages release notes are written in, and offers to run `credentials setup`.
+- Release notes: only the chosen languages get folders, only for the version being shipped.
+  - `init` no longer creates 32 `changelogs/<locale>/release_notes.txt` folders; `changelogs.locales` defaults to
+    the source language. `torchinlane changelog languages en,tr,de` changes it.
+  - `torchinlane changelog new` creates `changelogs/<language>/<x.y.z>.txt` for the pubspec version
+    (`scripts/build.sh` runs it). `<x.y.z+build>.txt` is still read first, so build-only bumps keep their notes.
+  - **Breaking:** `release_notes.txt` and notes of other versions are no longer uploaded.
+  - `changelog translate` and `changelog clear` work on this version's files.
+- Emoji in `store/ios/*.json` release notes are removed on upload instead of failing `store validate`
+  (App Store Connect rejects them; Google Play keeps them).
+- Security: Studio no longer stops on a malformed request (any web page could send one) and compares its
+  session token in constant time; keys and `android/key.properties` are created with mode 0600 before any byte
+  is written; a project's `torchinlane.yaml` can no longer send imported keys outside the project or
+  `~/.torchinlane`; unknown language codes in `torchinlane.yaml` are rejected instead of reaching the generated
+  Fastfile; invalid Google JSON errors no longer echo the file; the generated GitHub workflow no longer keeps the
+  checkout token and requests `id-token: write` only for the keyless Android job.
+
 ## 0.3.2
 
 Run `torchinlane update -y` in each app: the fastlane helpers changed.

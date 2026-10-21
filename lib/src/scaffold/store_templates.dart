@@ -308,12 +308,19 @@ module ChangelogHelper
     File.file?(file) ? File.read(file)[/^version:\s*(\S+)/, 1].to_s : ''
   end
 
-  # <locale>/<pubspec version>.txt (whole file); falls back to <locale>/release_notes.txt.
-  def self.note_text(changelogs_dir, locale)
+  # <locale>/<pubspec version>.txt, else <locale>/<version without +build>.txt (whole file).
+  # Notes of other versions are never shipped.
+  def self.note_file(changelogs_dir, locale)
     version = pubspec_version
-    file = File.join(changelogs_dir, locale, "#{version}.txt")
-    file = File.join(changelogs_dir, locale, 'release_notes.txt') unless !version.empty? && File.file?(file)
-    File.file?(file) ? File.read(file, encoding: 'UTF-8').strip : ''
+    return nil if version.empty?
+    [version, version.split('+').first].uniq
+      .map { |name| File.join(changelogs_dir, locale, "#{name}.txt") }
+      .find { |file| File.file?(file) }
+  end
+
+  def self.note_text(changelogs_dir, locale)
+    file = note_file(changelogs_dir, locale)
+    file ? File.read(file, encoding: 'UTF-8').strip : ''
   end
 
   def self.google_play_release_notes(dir)

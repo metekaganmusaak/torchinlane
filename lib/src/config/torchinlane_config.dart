@@ -3,41 +3,7 @@ import 'dart:convert';
 
 import 'package:yaml/yaml.dart';
 
-/// `store/listing` language codes, so changelog folders and listings share names.
-const defaultLocales = [
-  'ar',
-  'bn',
-  'cs',
-  'da',
-  'de',
-  'el',
-  'en',
-  'es',
-  'fa',
-  'fi',
-  'fil',
-  'fr',
-  'he',
-  'hi',
-  'hu',
-  'id',
-  'it',
-  'ja',
-  'ko',
-  'nl',
-  'no',
-  'pl',
-  'pt-BR',
-  'ro',
-  'ru',
-  'sk',
-  'sv',
-  'th',
-  'tr',
-  'uk',
-  'vi',
-  'zh-Hans',
-];
+import '../changelog/locale_maps.dart';
 
 class IosConfig {
   IosConfig({
@@ -72,6 +38,8 @@ class AndroidConfig {
     required this.packageName,
     required this.serviceAccountJson,
     this.firebaseAppId = '',
+    this.gcpProjectId = '',
+    this.playDeveloperId = '',
   });
 
   final String packageName;
@@ -79,6 +47,12 @@ class AndroidConfig {
 
   /// Firebase App ID (e.g. 1:123:android:abc). See [IosConfig.firebaseAppId].
   final String firebaseAppId;
+
+  /// Google Cloud project holding the service account; set by `credentials setup`.
+  final String gcpProjectId;
+
+  /// Play Console developer account ID (the number in a Play Console URL).
+  final String playDeveloperId;
 }
 
 class ChangelogsConfig {
@@ -113,6 +87,18 @@ class TorchinlaneConfig {
     final androidMap = doc['android'] as YamlMap;
     final changelogsMap = doc['changelogs'] as YamlMap?;
     final buildMap = doc['build'] as YamlMap?;
+    final sourceLocale = (changelogsMap?['source_locale'] as String?) ?? 'en';
+    final locales = changelogsMap?['locales'] != null
+        ? List<String>.from(changelogsMap!['locales'] as YamlList)
+        : [sourceLocale];
+    // Generated Ruby and shell read these, so only known codes are accepted.
+    final unsupported =
+        unsupportedChangelogLanguages([sourceLocale, ...locales]);
+    if (unsupported.isNotEmpty) {
+      throw FormatException(
+          'torchinlane.yaml changelogs: unsupported language ${unsupported.join(', ')} '
+          '(see `torchinlane store languages`).');
+    }
 
     return TorchinlaneConfig(
       appName: doc['app_name'] as String,
@@ -134,13 +120,13 @@ class TorchinlaneConfig {
         serviceAccountJson: (androidMap['service_account_json'] as String?) ??
             'android/fastlane/fastlane-service-account.json',
         firebaseAppId: (androidMap['firebase_app_id'] as String?) ?? '',
+        gcpProjectId: '${androidMap['gcp_project_id'] ?? ''}',
+        playDeveloperId: '${androidMap['play_developer_id'] ?? ''}',
       ),
       changelogs: ChangelogsConfig(
         dir: (changelogsMap?['dir'] as String?) ?? 'changelogs',
-        sourceLocale: (changelogsMap?['source_locale'] as String?) ?? 'en',
-        locales: changelogsMap?['locales'] != null
-            ? List<String>.from(changelogsMap!['locales'] as YamlList)
-            : defaultLocales,
+        sourceLocale: sourceLocale,
+        locales: locales,
       ),
       obfuscate: (buildMap?['obfuscate'] as bool?) ?? true,
       splitDebugInfo:
@@ -154,8 +140,11 @@ class TorchinlaneConfig {
     required AndroidConfig android,
     required String changelogsDir,
     required String sourceLocale,
+    List<String>? locales,
   }) {
-    final localesYaml = defaultLocales.map((l) => '  - $l').join('\n');
+    final localesYaml = {sourceLocale, ...?locales}
+        .map((l) => '    - ${jsonEncode(l)}')
+        .join('\n');
     return '''
 app_name: ${jsonEncode(appName)}
 ios:
@@ -172,6 +161,8 @@ android:
   package_name: ${jsonEncode(android.packageName)}
   service_account_json: ${jsonEncode(android.serviceAccountJson)}
   firebase_app_id: ${jsonEncode(android.firebaseAppId)}
+  gcp_project_id: ${jsonEncode(android.gcpProjectId)}
+  play_developer_id: ${jsonEncode(android.playDeveloperId)}
 changelogs:
   dir: ${jsonEncode(changelogsDir)}
   source_locale: ${jsonEncode(sourceLocale)}

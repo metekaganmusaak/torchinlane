@@ -32,7 +32,7 @@ platform :ios do
 
     changelogs_dir = StoreHelper.path(StoreHelper.config.fetch('changelogs', {}).fetch('dir', 'changelogs'))
     skip_release_notes = ENV['FASTLANE_SKIP_RELEASE_NOTES'] == '1'
-    testflight_changelog = skip_release_notes ? '' : ChangelogHelper.testflight_changelog(changelogs_dir, '{{source_locale}}')
+    testflight_changelog = skip_release_notes ? '' : ChangelogHelper.testflight_changelog(changelogs_dir, StoreHelper.config.fetch('changelogs', {}).fetch('source_locale', 'en'))
 
     upload_options = {
       api_key: api_key,
@@ -334,9 +334,6 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(dirname "$SCRIPT_DIR")"
 cd "$ROOT_DIR" || exit 1
 
-SOURCE_LOCALE="{{source_locale}}"
-CHANGELOGS_DIR="{{changelogs_dir}}"
-
 # Firebase App IDs for Crashlytics symbol upload. Empty => symbols are only
 # archived locally (use `flutter symbolize` manually). Env vars override config.
 IOS_FIREBASE_APP_ID="${IOS_FIREBASE_APP_ID:-{{ios_firebase_app_id}}}"
@@ -434,7 +431,7 @@ if ask_yes_no "Upload builds to the stores?"; then
     printf "${GREEN}Target: $DEPLOY_TARGET${NC}\n"
 fi
 
-# 4. Release notes come from $CHANGELOGS_DIR/<locale>/<pubspec version>.txt
+# 4. Release notes come from <changelogs dir>/<language>/<version>.txt
 #    (written before building; no prompt). Read by fastlane at upload time.
 SKIP_RELEASE_NOTES=1
 [ "$SHOULD_UPLOAD" = true ] && SKIP_RELEASE_NOTES=0
@@ -484,21 +481,14 @@ if [ "$ONLY_UPLOAD" = false ]; then
     fi
 fi
 
-# Create empty <locale>/<version>.txt notes for every locale, then wait for the user to fill them.
+# Create empty <language>/<version>.txt notes for the languages in torchinlane.yaml
+# (changelogs.locales) that have none for this version, then wait for the user to fill them.
 if [ "$SHOULD_UPLOAD" = true ]; then
-    NOTES_VERSION=$(grep '^version:' pubspec.yaml | sed 's/version://' | tr -d '[:space:]')
-    # Locales from torchinlane.yaml (changelogs.locales), so deleted folders come back.
-    NOTE_LOCALES=$(ruby -ryaml -e 'puts Array((YAML.load_file("torchinlane.yaml") || {}).dig("changelogs", "locales")).map { |l| l == false ? "no" : l }' 2>/dev/null)
-    for locale in $SOURCE_LOCALE $NOTE_LOCALES; do
-        mkdir -p "$CHANGELOGS_DIR/$locale"
-    done
-    for dir in "$CHANGELOGS_DIR"/*/; do
-        f="${dir}$NOTES_VERSION.txt"
-        [ -f "$f" ] || : > "$f"
-    done
-    echo ""
-    printf "${YELLOW}Release notes files ready: $CHANGELOGS_DIR/<locale>/$NOTES_VERSION.txt${NC}\n"
-    printf "${YELLOW}Please fill the release notes in ALL languages; empty languages ship without notes.${NC}\n"
+    if ! command -v torchinlane >/dev/null 2>&1; then
+        printf "${RED}ERROR: torchinlane CLI not found; cannot prepare release notes.${NC}\n"; exit 1
+    fi
+    torchinlane changelog new || { printf "${RED}ERROR: release notes setup failed.${NC}\n"; exit 1; }
+    printf "${YELLOW}Fill the notes files above; empty languages ship without notes.${NC}\n"
     while true; do
         read -p "Type ok to continue: " notes_ok
         [ "$notes_ok" = "ok" ] && break

@@ -106,7 +106,10 @@ torchinlane init --skip-tools        # scaffold without installing gems
 torchinlane init --config /path/to/prepared.yaml --skip-tools
 ```
 
-The `--config` form avoids stdin prompts and keeps all supplied configuration.
+`init` reads the bundle ID and Team ID from the Xcode project and the package
+name from Gradle, so Enter accepts them. It asks which languages you write
+release notes in, then offers to run `credentials setup` (below), which
+creates the store keys for you. The `--config` form avoids stdin prompts and keeps all supplied configuration.
 `--force` allows replacing an existing initialization. Store content and existing
 ExportOptions are preserved. You can use Studio before `init` to complete setup.
 
@@ -182,10 +185,10 @@ Google `full_description`; `subtitle`, `keywords`, `promotional_text` → Apple;
 `short_description` → Google. `support_url`, `marketing_url`, `privacy_url`,
 `video` come from the source language unless a language sets its own.
 `tagline` and `screenshots` (headlines) are for screenshot generators and are
-never uploaded. Release notes: when `changelogs/<source>/<version>.txt` exists
-for the pubspec version, each locale gets `changelogs/<language>/<version>.txt`
-(a language without one loses old notes); otherwise release notes stay
-untouched. Changelog folders use these language codes (`pt-BR`, not `pt`):
+never uploaded. Release notes: when the source language has notes for the
+pubspec version (see [Release notes](#release-notes)), each locale gets its
+language's notes (a language without them loses old notes); otherwise release
+notes stay untouched. Changelog folders use these language codes (`pt-BR`, not `pt`):
 `deploy` and `store validate` stop when two folders feed one store locale.
 Nothing is written when any value breaks a store limit.
 
@@ -234,6 +237,50 @@ Google pull downloads listing text, not track-specific release notes. Snapshots
 are stored in gitignored `store/.snapshots/`. See [store content reference](doc/store-content.md)
 for image groups, locale policy, field limits and first-release prerequisites.
 
+## Store access in one command
+
+```bash
+torchinlane credentials setup                    # both stores
+torchinlane credentials setup --platform android
+torchinlane credentials setup --apple-id you@example.com --developer-id 1234567890123456789
+```
+
+**App Store Connect.** Give the Apple ID of an Account Holder or Admin. Fastlane
+asks for its password and the two-factor code (the password is not stored).
+Torchinlane then creates a team API key (role App Manager; `--apple-role admin`
+if `signing sync --write` should create certificates), downloads the `.p8`,
+saves it with mode 0600 and writes the Key ID and Issuer ID into
+`torchinlane.yaml`. This uses the same App Store Connect web requests as the
+"Generate API Key" button, which Apple does not document; if it fails, setup
+switches to a guided download: it opens the keys page, picks up
+`AuthKey_<KEYID>.p8` from `~/Downloads` as soon as you download it, reads the
+Key ID from the file name and asks only for the Issuer ID. `--key-file` imports
+a key you already have. The Account Holder must enable API access once
+("Request Access") before any key can be created.
+
+**Google Play.** Needs the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install)
+(`brew install --cask gcloud-cli`). One browser sign-in with the Google account
+that owns the Play Console developer account, then torchinlane:
+
+1. creates a Google Cloud project (or uses `--project-id` / the saved one),
+2. enables the Google Play Android Developer API,
+3. creates the `torchinlane` service account and its JSON key and imports it,
+4. invites the service account to Play Console with release and store-listing
+   permissions for this app only,
+5. saves `gcp_project_id` and `play_developer_id`, revokes the sign-in and
+   checks app access.
+
+The Play API cannot list developer accounts, so the first run asks you to paste
+any Play Console address (it contains `/developers/<ID>/`); `--developer-id`
+skips the question. The sign-in uses a temporary gcloud configuration; your
+own gcloud login and Application Default Credentials are not changed. An
+existing service account key is reused. The app must already exist in Play
+Console. If the invite is refused (for example you are not an admin of the
+developer account), setup prints the one Play Console step to do by hand. New
+permissions can take a few minutes before `credentials verify` passes.
+Organizations that block service account keys need keyless CI
+(`bootstrap-google --repository`, below).
+
 ## Credentials and signing
 
 ```bash
@@ -266,9 +313,9 @@ torchinlane credentials bootstrap-google --project-id my-cloud-project --reposit
 ```
 
 It enables APIs, creates/reuses a service account and optionally imports a JSON
-key or creates repository-restricted WIF. You still grant the service account
-app/release permissions in Play Console. The Cloud project must already exist.
-Apple API access and the initial `.p8` download remain account-owner/admin steps.
+key or creates repository-restricted WIF. The Cloud project must already exist.
+Run `credentials setup --platform android` afterwards to invite the service
+account to Play Console.
 
 An Apple `.p8` is not a signing certificate. Automate certificate/profile setup
 with an encrypted private `match` repository:
@@ -347,11 +394,28 @@ localized What to Test text and wait for processing when notes are supplied
 (up to 30 minutes); tester assignment and external beta review remain Apple
 requirements.
 
+### Release notes
+
+```bash
+torchinlane changelog languages en,tr,de   # choose the languages (once)
+torchinlane changelog new                  # changelogs/<language>/<version>.txt for this version
+torchinlane changelog translate --from en  # optional, needs ANTHROPIC_API_KEY
+```
+
+Only the languages in `changelogs.locales` get folders, and only for the
+pubspec version you are shipping. For `version: 1.2.0+42` the notes file is
+`changelogs/<language>/1.2.0.txt`; a `1.2.0+42.txt` wins when both exist, so a
+build-only bump keeps its notes. Notes of other versions are never uploaded.
+Write the whole file as the notes (`- ` bullets work well); empty files ship no
+notes. Emoji are removed from App Store and TestFlight notes automatically
+(App Store Connect rejects them) and kept for Google Play. `scripts/build.sh`
+runs `changelog new` and waits until you type `ok`.
+
 ### Project layout torchinlane expects
 
 ```text
 torchinlane.yaml
-changelogs/<language>/<pubspec version>.txt   # `- ` bullets; <language> = a store/listing code
+changelogs/<language>/<version>.txt           # this version's notes; <language> = a store/listing code
 store/listing/<language>.json                 # one store text per language
 store/screenshots/<language>/<iphone|ipad|play|feature>/
 store/ios/*.json, store/android/*.json        # written by `store generate`; do not hand-edit
@@ -368,8 +432,8 @@ upload (Apple then counts the build number as used):
 
 - Two `changelogs/` folders that feed one store locale, or notes over the limit
   (`deploy`, `deploy --dry-run`, `store validate`).
-- Emoji in Apple release notes: they are removed for App Store/TestFlight and
-  kept for Google Play. `store validate` flags emoji left in `store/ios/*.json`.
+- Emoji in Apple release notes: they are removed for App Store/TestFlight
+  (also from `store/ios/*.json` on `store push`) and kept for Google Play.
 - Missing Info.plist purpose strings (ITMS-90683): after `flutter build ipa`,
   the app and every framework are scanned for Photos, camera, location,
   contacts, calendar, Bluetooth, motion, health, speech and media-library APIs.
@@ -388,7 +452,7 @@ images; otherwise it replaces them all.
 
 The generated `sh scripts/build.sh` remains available for terminal-guided
 build/version/release-note prompts. Release notes are retained after successful
-upload for audit and retry; use `changelog clear` explicitly to remove them.
+upload for audit and retry; `changelog clear` empties this version's notes.
 
 ## Generate GitHub Actions
 
@@ -413,7 +477,6 @@ iOS job deliberately requires a signing repository or your own signing step.
 
 ```bash
 torchinlane bump patch               # major/minor/patch/build
-torchinlane changelog translate --from en
 torchinlane changelog push --platform android --track production --version-code 42
 torchinlane changelog push --platform ios --app-version 1.2.0
 torchinlane changelog clear
@@ -423,10 +486,8 @@ torchinlane doctor --fix
 torchinlane uninstall --yes
 ```
 
-Legacy notes live at `changelogs/<locale>/release_notes.txt`. The default 32
-source locales remain for compatibility; configure more native/alias locales
-in `torchinlane.yaml`. A locale unsupported by a store is reported and skipped.
-Duplicate source folders mapping to the same store locale fail explicitly.
+A notes folder whose language a store does not support is reported and
+skipped. Duplicate folders mapping to the same store locale fail explicitly.
 Google/Apple notes have separate 500/4000 character validation.
 
 Screenshot capture is interactive and captures the **current app screen**;
@@ -453,7 +514,7 @@ app_name: "My App"
 ios:
   bundle_id: "com.example.app"
   team_id: "ABCDE12345"
-  itc_team_id: "123456789" # optional, defaults to team_id
+  itc_team_id: "" # optional App Store Connect provider ID
   apple_id: "dev@example.com"
   asc_key_id: "KEYID"
   asc_issuer_id: "issuer-uuid" # empty for individual API keys
@@ -464,10 +525,12 @@ android:
   package_name: "com.example.app"
   service_account_json: "android/fastlane/fastlane-service-account.json"
   firebase_app_id: ""
+  gcp_project_id: "torchinlane-a1b2c3"     # written by credentials setup
+  play_developer_id: "1234567890123456789" # written by credentials setup
 changelogs:
   dir: "changelogs"
   source_locale: "en"
-  locales: [en, tr, de, en-GB, pt-PT, zh-Hant]
+  locales: [en, tr, de]   # release note languages; unknown codes are rejected
 build:
   obfuscate: true
   split_debug_info: "build/debug-info"
@@ -489,6 +552,7 @@ dart test
 Tests cover locales, partial-content preservation, Unicode limits, image
 validation, translation failures, credentials, signing/CI generation, GUI HTTP
 flows, and generated Ruby/shell behavior. They do not perform authenticated
-live store uploads. See [implementation report](doc/implementation-report.tr.md).
+live store uploads; the Apple and Google setup calls are tested against
+recorded API shapes, not live accounts.
 
 MIT license.

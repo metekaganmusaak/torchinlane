@@ -59,8 +59,7 @@ puts JSON.generate(values)
       'Ruby registry skips unsupported Apple locales, uses correct paths and fails on long notes',
       () async {
     void note(String locale, String text) {
-      final f =
-          File('${project.root.path}/custom-notes/$locale/release_notes.txt');
+      final f = File('${project.root.path}/custom-notes/$locale/1.2.0.txt');
       f.parent.createSync(recursive: true);
       f.writeAsStringSync(text);
     }
@@ -98,14 +97,20 @@ puts JSON.generate(values)
     final dir = Directory('${project.root.path}/versioned-notes')..createSync();
     File('${dir.path}/en/2.0.2+24.txt')
       ..createSync(recursive: true)
-      ..writeAsStringSync(
-          '- New\n- Fix\n');
+      ..writeAsStringSync('- New\n- Fix\n');
     File('${dir.path}/tr/2.0.2+24.txt')
       ..createSync(recursive: true)
       ..writeAsStringSync('- Yeni\n');
+    File('${dir.path}/fr/2.0.2.txt')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('Nouveau');
+    // Other versions and the old release_notes.txt are never shipped.
     File('${dir.path}/de/release_notes.txt')
       ..createSync(recursive: true)
       ..writeAsStringSync('Alt');
+    File('${dir.path}/es/2.0.1.txt')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('Viejo');
     final result = await Process.run('ruby', [
       '-e',
       r'''require ARGV[0]; puts JSON.generate(ChangelogHelper.app_store_release_notes(ARGV[1]))''',
@@ -114,12 +119,13 @@ puts JSON.generate(values)
     ]);
     expect(result.exitCode, 0, reason: result.stderr.toString());
     expect(jsonDecode(result.stdout as String),
-        {'de-DE': 'Alt', 'en-US': '- New\n- Fix', 'tr': '- Yeni'});
+        {'en-US': '- New\n- Fix', 'fr-FR': 'Nouveau', 'tr': '- Yeni'});
   }, skip: Platform.isWindows ? 'Requires Ruby' : false);
   test(
       'iOS release uploads notes as metadata; TestFlight waits for localized build info',
       () async {
-    final note = File('${project.root.path}/changelogs/en/release_notes.txt')
+    final note = File('${project.root.path}/changelogs/en/1.2.0+42.txt')
+      ..createSync(recursive: true)
       ..writeAsStringSync('Fixed a bug');
     final script = File('${project.root.path}/test_lanes.rb')
       ..writeAsStringSync(r'''
@@ -160,8 +166,9 @@ $lanes[:beta].call
     expect(firstLines.last['localized']['en-US']['whats_new'], 'Fixed a bug');
   }, skip: Platform.isWindows ? 'Requires Ruby' : false);
   test('Apple notes drop emoji', () async {
-    File('${project.root.path}/changelogs/en/release_notes.txt')
-        .writeAsStringSync('- ✨ New look\n- 🛡️ Safer');
+    File('${project.root.path}/changelogs/en/1.2.0.txt')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('- ✨ New look\n- 🛡️ Safer');
     final result = await Process.run('ruby', [
       '-e',
       r'''require ARGV[0]; puts JSON.generate(ChangelogHelper.app_store_release_notes(ARGV[1])); puts ChangelogHelper.testflight_changelog(ARGV[1], 'en')''',
@@ -173,10 +180,11 @@ $lanes[:beta].call
     expect(jsonDecode(lines.first)['en-US'], '- New look\n- Safer');
     expect(lines.sublist(1).join('\n'), '- New look\n- Safer');
   }, skip: Platform.isWindows ? 'Requires Ruby' : false);
-  test('store JSON notes override legacy notes only when explicitly enabled',
+  test('store JSON notes override changelog notes only when explicitly enabled',
       () async {
-    File('${project.root.path}/changelogs/en/release_notes.txt')
-        .writeAsStringSync('Legacy');
+    File('${project.root.path}/changelogs/en/1.2.0.txt')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('Changelog');
     final file = File('${project.root.path}/store/ios/en-US.json');
     file.parent.createSync(recursive: true);
     file.writeAsStringSync('{"release_notes":"Studio notes"}');
@@ -318,17 +326,16 @@ end; end; end
     final shots = Directory('${project.root.path}/shots/en-US')
       ..createSync(recursive: true);
     Future<String> run(String code, {String deShots = '0'}) async {
-      final result = await Process.run(
-          'ruby',
-          [
-            '-I',
-            mockDir.path,
-            '-e',
-            'require "spaceship_stub"; require ARGV[0]; $code',
-            '${project.root.path}/fastlane/StoreHelper.rb',
-            shots.parent.path
-          ],
-          environment: {'DE_SHOTS': deShots});
+      final result = await Process.run('ruby', [
+        '-I',
+        mockDir.path,
+        '-e',
+        'require "spaceship_stub"; require ARGV[0]; $code',
+        '${project.root.path}/fastlane/StoreHelper.rb',
+        shots.parent.path
+      ], environment: {
+        'DE_SHOTS': deShots
+      });
       return '${result.stdout}${result.stderr}';
     }
 
@@ -338,7 +345,8 @@ end; end; end
         contains("named '2.0.0 + 13'. Rename it"));
     expect(await run('p StoreHelper.screenshot_sync_safe?(ARGV[1])'), 'true\n',
         reason: 'de-DE has no screenshots to lose');
-    expect(await run('p StoreHelper.screenshot_sync_safe?(ARGV[1])', deShots: '2'),
+    expect(
+        await run('p StoreHelper.screenshot_sync_safe?(ARGV[1])', deShots: '2'),
         'false\n',
         reason: 'sync would delete de-DE screenshots that have no local copy');
   }, skip: Platform.isWindows ? 'Requires Ruby' : false);

@@ -34,7 +34,8 @@ void main() {
     expect(missingPurposeStrings(app), [
       'Picker uses PHPhotoLibrary: add NSPhotoLibraryUsageDescription to ios/Runner/Info.plist or drop the code that uses it'
     ]);
-    plist('<key>NSPhotoLibraryUsageDescription</key><string>Pick photos</string>');
+    plist(
+        '<key>NSPhotoLibraryUsageDescription</key><string>Pick photos</string>');
     expect(missingPurposeStrings(app), isEmpty);
   }, skip: Platform.isMacOS ? false : 'Requires Xcode command line tools');
 }

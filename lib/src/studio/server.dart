@@ -47,11 +47,28 @@ class StudioServer {
 
   Future<Uri> start({int port = 0}) async {
     _server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
-    _server!.listen(_handle);
+    // A malformed request (bad percent-encoding, repeated headers) throws
+    // before the handler's own error handling; it must not stop Studio.
+    _server!.listen((request) => _handle(request).catchError((Object _) async {
+          try {
+            request.response.statusCode = HttpStatus.badRequest;
+            await request.response.close();
+          } catch (_) {}
+        }));
     return Uri.parse('http://127.0.0.1:${_server!.port}/#$token');
   }
 
   Future<void> close() async => _server?.close(force: true);
+
+  static bool _sameSecret(String? supplied, String expected) {
+    if (supplied == null) return false;
+    final a = utf8.encode(supplied), b = utf8.encode(expected);
+    var diff = a.length ^ b.length;
+    for (var i = 0; i < b.length; i++) {
+      diff |= (i < a.length ? a[i] : 0) ^ b[i];
+    }
+    return diff == 0;
+  }
 
   Future<Map<String, dynamic>> _body(HttpRequest request) async {
     if (request.headers.contentType?.mimeType != 'application/json') {
@@ -94,7 +111,7 @@ class StudioServer {
     }
     final supplied = request.headers.value('X-Torchinlane-Token') ??
         request.uri.queryParameters['token'];
-    if (supplied != token) {
+    if (!_sameSecret(supplied, token)) {
       response.statusCode = 403;
       response.write('Invalid session token');
       await response.close();

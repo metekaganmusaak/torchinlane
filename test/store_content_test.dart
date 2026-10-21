@@ -182,8 +182,8 @@ void main() {
       ..writeAsStringSync('- ✨ New\n- 🛡️ Safe\n');
     expect(listingReleaseNotes(changelogs, 'de', '1.2.0+42', ['en']), isNull);
     content.write('ios', 'de-DE', {'release_notes': 'Old'});
-    final notes = listingReleaseNotes(
-        changelogs, 'en', '1.2.0+42', listing.languages())!;
+    final notes =
+        listingReleaseNotes(changelogs, 'en', '1.2.0+42', listing.languages())!;
     expect(notes, {'en': '- ✨ New\n- 🛡️ Safe'});
     listing.generate(['ios', 'android'], releaseNotes: notes);
     expect(content.read('ios', 'en-GB')['release_notes'], '- New\n- Safe',
@@ -191,12 +191,18 @@ void main() {
     expect(content.read('android', 'en-IN')['release_notes'],
         '- ✨ New\n- 🛡️ Safe');
     expect(content.validate(['ios'], scope: 'notes'), isEmpty);
+    // Emoji typed into Apple notes are dropped on upload, not rejected.
     content.write('ios', 'en-US', {'release_notes': '- 🌍 Hi'});
-    expect(content.validate(['ios'], scope: 'notes'),
-        ['ios/en-US/release_notes: Apple rejects emoji']);
-    expect(content.read('ios', 'de-DE').containsKey('release_notes'), isFalse);
+    expect(content.validate(['ios'], scope: 'notes'), isEmpty);
+    final staged = Directory.systemTemp.createTempSync('torchinlane-notes-');
+    addTearDown(() => staged.deleteSync(recursive: true));
+    content.exportTo(staged, ['ios'], scope: 'notes');
     expect(
-        () => listing.generate(['android'], releaseNotes: {'en': 'x' * 501}),
+        File('${staged.path}/ios/metadata/en-US/release_notes.txt')
+            .readAsStringSync(),
+        '- Hi');
+    expect(content.read('ios', 'de-DE').containsKey('release_notes'), isFalse);
+    expect(() => listing.generate(['android'], releaseNotes: {'en': 'x' * 501}),
         throwsStateError);
   });
   test('release note check catches folders sharing a store locale', () {
@@ -207,10 +213,11 @@ void main() {
           ..writeAsStringSync(text);
     note('pt-BR', '1.2.0+42.txt', '- Novo');
     note('fil', '1.2.0+42.txt', '- Bago');
-    expect(releaseNoteErrors(changelogs, '1.2.0+42', ['ios', 'android']),
-        isEmpty);
-    note('pt', 'release_notes.txt', 'Antigo');
-    note('tl', 'release_notes.txt', 'x' * 501);
+    expect(
+        releaseNoteErrors(changelogs, '1.2.0+42', ['ios', 'android']), isEmpty);
+    note('es', 'release_notes.txt', 'Ignored: not this version');
+    note('pt', '1.2.0.txt', 'Antigo');
+    note('tl', '1.2.0.txt', 'x' * 501);
     final errors =
         releaseNoteErrors(changelogs, '1.2.0+42', ['ios', 'android']);
     expect(errors, contains(contains('changelogs/pt and changelogs/pt-BR')));

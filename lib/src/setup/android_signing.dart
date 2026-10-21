@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:path/path.dart' as p;
 import '../project/flutter_project.dart';
+import 'credentials.dart';
 
 /// Integrates the stock Flutter Gradle debug-signing placeholder. Existing
 /// custom release signing is preserved and must be managed by its owner.
@@ -111,7 +113,7 @@ void setupAndroidSigning(FlutterProject project,
     }
   }
   if (p.canonicalize(keystore.path) != p.canonicalize(target.path)) {
-    keystore.copySync(target.path);
+    writeSecretFile(target, keystore.readAsBytesSync());
   }
   String escape(String value) => value
       .replaceAll('\\', '\\\\')
@@ -120,15 +122,15 @@ void setupAndroidSigning(FlutterProject project,
       .replaceAll('=', r'\=')
       .replaceAll(':', r'\:');
   final properties = File('${project.root.path}/android/key.properties');
-  properties.writeAsStringSync('${{
-    'storePassword': storePassword,
-    'keyPassword': keyPassword,
-    'keyAlias': alias,
-    'storeFile': target.absolute.path
-  }.entries.map((e) => '${e.key}=${escape(e.value)}').join('\n')}\n');
-  if (!Platform.isWindows) {
-    Process.runSync('chmod', ['600', target.path, properties.path]);
-  }
+  writeSecretFile(
+      properties,
+      utf8.encode('${{
+        'storePassword': storePassword,
+        'keyPassword': keyPassword,
+        'keyAlias': alias,
+        'storeFile': target.absolute.path
+      }.entries.map((e) => '${e.key}=${escape(e.value)}').join('\n')}\n'));
+  if (!Platform.isWindows) Process.runSync('chmod', ['600', target.path]);
   if (updated != original) {
     gradle.copySync('${gradle.path}.bak');
     gradle.writeAsStringSync(updated);

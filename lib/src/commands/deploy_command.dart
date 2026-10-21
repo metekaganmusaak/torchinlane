@@ -92,7 +92,7 @@ class DeployCommand extends Command<int> {
     if (!skipReleaseNotes) {
       final errors = releaseNoteErrors(
           Directory('${project.root.path}/${config.changelogs.dir}'),
-          project.readVersion().toString(),
+          project.readVersionString(),
           platforms);
       if (errors.isNotEmpty) throw StateError(errors.join('\n'));
     }

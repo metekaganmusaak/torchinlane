@@ -57,6 +57,8 @@ const renderedImageKinds = {
 
 /// App Store Connect rejects emoji in What's New; Google Play keeps them.
 final appleRejectedEmoji =
+    // The analyzer does not know Extended_Pictographic; the VM supports it.
+    // ignore: valid_regexps
     RegExp(r'[\p{Extended_Pictographic}\u{FE0F}\u{200D}]+ *', unicode: true);
 String appleText(String text) => text.replaceAll(appleRejectedEmoji, '').trim();
 
@@ -230,11 +232,6 @@ class StoreContent {
               errors.add(
                   '$platform/$locale/${field.key}: ${storeFieldLength(platform, field.key, field.value)}/$max ${platform == 'ios' && field.key == 'keywords' ? 'UTF-8 bytes' : 'characters'}');
             }
-            if (platform == 'ios' &&
-                field.key == 'release_notes' &&
-                appleRejectedEmoji.hasMatch(field.value)) {
-              errors.add('$platform/$locale/release_notes: Apple rejects emoji');
-            }
             if (field.key == 'name' &&
                 field.value.isNotEmpty &&
                 field.value.runes.length < 2) {
@@ -394,8 +391,11 @@ class StoreContent {
       for (final locale in locales(platform)) {
         final data = read(platform, locale);
         for (final entry in data.entries) {
-          if (entry.value.trim().isEmpty) continue;
           final notes = entry.key == 'release_notes';
+          // Emoji typed into Apple notes are dropped instead of failing the upload.
+          final value =
+              platform == 'ios' && notes ? appleText(entry.value) : entry.value;
+          if (value.trim().isEmpty) continue;
           if (skipNotes && notes) continue;
           if (scope == 'images' ||
               (scope == 'notes' && !notes) ||
@@ -410,7 +410,7 @@ class StoreContent {
               : '$locale/$key.txt';
           final out = File('${root.path}/metadata/$path');
           out.parent.createSync(recursive: true);
-          out.writeAsStringSync(entry.value);
+          out.writeAsStringSync(value);
         }
       }
       if (scope == 'notes' || scope == 'metadata') continue;

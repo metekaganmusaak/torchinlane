@@ -4,14 +4,21 @@
 
 - Register/verify Apple and Google developer accounts; accept agreements and
   complete account-specific/legal declarations.
-- Apple Account Holder requests API access; generate/download the first `.p8`
-  in App Store Connect. A private key is downloadable only once. Enter Key ID,
-  Issuer ID and Developer Team ID; an individual key has no team issuer.
-- Create store app records. The Fastlane/Google initialization flow requires
-  the first build uploaded in Play Console.
-- Grant the Google service account Play Console app/release permissions.
+- Apple: the Account Holder enables API access once ("Request Access" in App
+  Store Connect → Users and Access → Integrations). `torchinlane credentials
+  setup` then creates and downloads the team API key with an Account Holder or
+  Admin Apple ID (password and two-factor code are asked by fastlane), or guides
+  the download and imports it from `~/Downloads`.
+- Create store app records. Google requires the app to exist in Play Console
+  before any API upload or permission grant for it.
+- Google: `torchinlane credentials setup --platform android` creates the Cloud
+  project, enables the Play API, creates the service account and key, and
+  invites it to Play Console for this app (one browser sign-in; you paste the
+  Play Console address once for the developer ID). If you are not an admin of
+  the developer account, it prints the remaining Play Console invite step.
 - Supply or create the app's signing identities. Torchinlane can create iOS
-  certificates/profiles via `match --write`, subject to Apple permissions; the
+  certificates/profiles via `match --write`, subject to Apple permissions (use
+  `credentials setup --apple-role admin` for a key that may create them); the
   Android signing command imports an existing upload keystore.
 
 After those steps, routine content translation, validation, signing restoration,
@@ -34,7 +41,8 @@ torchinlane credentials bootstrap-google --project-id my-cloud-project --create-
 The default service account ID is `torchinlane`; override with `--account`.
 Cloud APIs enabled: Google Play Developer API, IAM, IAM Credentials. The command
 does not create a Cloud project, enroll a Play developer or grant Cloud Owner.
-It prints the service-account email for the remaining Play Console invitation.
+Run `credentials setup --platform android` afterwards to invite the service
+account to Play Console (it reuses the imported key).
 Created keys are imported through the protected credential importer and the
 intermediate key file is deleted. Existing different imported keys are not
 silently replaced; choose a new configured path/profile for rotation.

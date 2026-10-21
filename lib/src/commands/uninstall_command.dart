@@ -8,7 +8,8 @@ import '../shell/logger.dart';
 
 class UninstallCommand extends Command<int> {
   UninstallCommand({Logger logger = const Logger()}) : _logger = logger {
-    argParser.addFlag('yes', help: 'Skip confirmation prompt.', negatable: false);
+    argParser.addFlag('yes',
+        help: 'Skip confirmation prompt.', negatable: false);
   }
 
   final Logger _logger;
@@ -17,7 +18,8 @@ class UninstallCommand extends Command<int> {
   String get name => 'uninstall';
 
   @override
-  String get description => 'Remove the fastlane scaffold and torchinlane.yaml created by `torchinlane init`.';
+  String get description =>
+      'Remove the fastlane scaffold and torchinlane.yaml created by `torchinlane init`.';
 
   @override
   Future<int> run() async {
@@ -58,7 +60,8 @@ class UninstallCommand extends Command<int> {
       target.deleteSync(recursive: true);
     }
 
-    _logger.success('\nFastlane scaffold removed. Run `torchinlane init` to set it up again.');
+    _logger.success(
+        '\nFastlane scaffold removed. Run `torchinlane init` to set it up again.');
     return 0;
   }
 }

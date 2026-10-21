@@ -12,7 +12,9 @@ only the panel: source/target locales, store text and unsaved edits are preserve
 
 1. **Overview:** select the stores you use. Existing files are checked and completed
    steps are marked. Follow the recommended step; skip work already completed.
-2. **Setup:** complete only missing settings. Existing valid-format credentials
+2. **Setup:** complete only missing settings. In a terminal,
+   `torchinlane credentials setup` creates the Apple API key and the Google
+   service account (with its Play Console access) and imports both. Existing valid-format credentials
    do not need re-importing. Check store access separately before uploading.
    Content preparation needs no store key. Tools and signing are needed only for
    uploads/builds; checks do not install anything. Repair is an explicit action.

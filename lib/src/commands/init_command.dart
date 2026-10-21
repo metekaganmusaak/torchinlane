@@ -2,9 +2,11 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 
+import '../changelog/locale_maps.dart';
 import '../config/torchinlane_config.dart';
 import '../project/flutter_project.dart';
 import '../scaffold/fastlane_scaffolder.dart';
+import '../setup/store_access.dart';
 import '../shell/cli_prompt.dart';
 import '../shell/logger.dart';
 import '../shell/toolchain.dart';
@@ -69,17 +71,17 @@ class InitCommand extends Command<int> {
       await _setupTools();
     }
 
-    final defaultAppName = project.readAppName();
-    final appName = ask('App name', defaultValue: defaultAppName);
+    // Values Xcode/Gradle already know are offered as defaults (Enter keeps them).
+    final appName = ask('App name', defaultValue: project.readAppName());
 
     _logger.info('\n--- iOS ---');
-    final bundleId = ask('iOS bundle identifier (e.g. com.company.app)');
-    final teamId = ask('Apple Developer Team ID');
-    final itcTeamId = ask('App Store Connect Team ID', defaultValue: teamId);
-    final appleId = ask('Apple ID email');
-    final ascKeyId = ask('App Store Connect API Key ID');
-    final ascIssuerId = ask('App Store Connect API Issuer ID');
-    const ascKeyPath = 'ios/fastlane/api_key.p8';
+    final bundleId =
+        ask('iOS bundle identifier', defaultValue: project.detectIosBundleId());
+    final teamId =
+        ask('Apple Developer Team ID', defaultValue: project.detectIosTeamId());
+    final appleId = ask(
+        'Apple ID email (optional; lets `credentials setup` create the API key for you)',
+        defaultValue: '');
     final firebaseCrashlytics =
         askYesNo('Upload dSYMs to Firebase Crashlytics?');
     final iosFirebaseAppId = firebaseCrashlytics
@@ -89,50 +91,77 @@ class InitCommand extends Command<int> {
         : '';
 
     _logger.info('\n--- Android ---');
-    final packageName = ask('Android package name (e.g. com.company.app)');
-    const serviceAccountJson = 'android/fastlane/fastlane-service-account.json';
+    final packageName = ask('Android package name',
+        defaultValue: project.detectAndroidPackage());
     final androidFirebaseAppId = ask(
         'Android Firebase App ID for symbol upload (e.g. 1:123:android:abc, blank to skip)',
         defaultValue: '');
 
-    _logger.info('\n--- Changelogs ---');
-    final sourceLocale =
-        ask('Source locale for changelog translation', defaultValue: 'en');
+    _logger.info('\n--- Release notes ---');
+    final sourceLocale = _askLanguages(
+        'Language you write release notes in', 'en',
+        single: true)[0];
+    final locales = _askLanguages(
+        'Release note languages, comma-separated (e.g. $sourceLocale,${sourceLocale == 'tr' ? 'en' : 'tr'},de)',
+        sourceLocale);
 
     final ios = IosConfig(
       bundleId: bundleId,
       teamId: teamId,
-      itcTeamId: itcTeamId,
+      itcTeamId: '',
       appleId: appleId,
-      ascKeyId: ascKeyId,
-      ascIssuerId: ascIssuerId,
-      ascKeyPath: ascKeyPath,
+      ascKeyId: '',
+      ascIssuerId: '',
+      ascKeyPath: 'ios/fastlane/api_key.p8',
       firebaseCrashlytics: firebaseCrashlytics,
       firebaseAppId: iosFirebaseAppId,
     );
     final android = AndroidConfig(
       packageName: packageName,
-      serviceAccountJson: serviceAccountJson,
+      serviceAccountJson: 'android/fastlane/fastlane-service-account.json',
       firebaseAppId: androidFirebaseAppId,
     );
 
-    final scaffolder = FastlaneScaffolder(project);
-    scaffolder.scaffold(
+    FastlaneScaffolder(project).scaffold(
         appName: appName,
         ios: ios,
         android: android,
-        sourceLocale: sourceLocale);
+        sourceLocale: sourceLocale,
+        locales: locales);
 
     _logger.success('\nFastlane scaffold created.');
-    _logger.info('Next steps:');
-    _logger.info(
-        '  1. Place your App Store Connect API key at: ${ios.ascKeyPath}');
-    _logger.info(
-        '  2. Place your Google Play service account JSON at: ${android.serviceAccountJson}');
-    _logger.info('  3. Run `torchinlane doctor` to verify your setup.');
-    _logger.info('  4. Build & deploy interactively with: sh scripts/build.sh');
-
+    if (askYesNo(
+        '\nSet up App Store Connect and Google Play access now? (creates the API key and service account)',
+        defaultValue: true)) {
+      await StoreAccessSetup(project, logger: _logger)
+          .run(['ios', 'android'], const StoreAccessOptions());
+    } else {
+      _logger.info('Later: torchinlane credentials setup');
+    }
+    _logger.info('Next: torchinlane changelog new, then torchinlane deploy '
+        '(or sh scripts/build.sh).');
     return 0;
+  }
+
+  List<String> _askLanguages(String question, String defaultValue,
+      {bool single = false}) {
+    while (true) {
+      final languages = ask(question, defaultValue: defaultValue)
+          .split(',')
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty)
+          .toSet()
+          .toList();
+      final unsupported = unsupportedChangelogLanguages(languages);
+      if (languages.isNotEmpty &&
+          unsupported.isEmpty &&
+          (!single || languages.length == 1)) {
+        return languages;
+      }
+      _logger.error(unsupported.isEmpty
+          ? 'Enter ${single ? 'one language code' : 'language codes'}.'
+          : 'Unsupported: ${unsupported.join(', ')}. See `torchinlane store languages`.');
+    }
   }
 
   /// Installs/repairs fastlane and CocoaPods at their latest versions.

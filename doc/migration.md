@@ -1,3 +1,20 @@
+# Upgrade to 0.4.0
+
+Run `dart pub global activate torchinlane`, then `torchinlane update -y` in each
+app (the Fastfiles, ChangelogHelper and `scripts/build.sh` changed).
+
+- Release notes are read only for the version being shipped:
+  `changelogs/<language>/<x.y.z+build>.txt`, else `changelogs/<language>/<x.y.z>.txt`.
+  `changelogs/<language>/release_notes.txt` is **no longer read**; rename it to
+  the version (for `version: 1.2.0+42`: `1.2.0.txt`) if it holds this release's notes.
+- Choose the release note languages with `torchinlane changelog languages en,tr,de`.
+  Older projects list 32 languages in `changelogs.locales`; trim the list so
+  `changelog new` and `scripts/build.sh` only create the files you fill.
+  Empty folders from older versions can be deleted.
+- `torchinlane.yaml` must use known language codes (`torchinlane store languages`).
+- `credentials setup` creates the App Store Connect API key and the Google Play
+  service account and grants its Play Console access; see the README.
+
 # Upgrade to 0.2.3
 
 Run `dart pub global activate torchinlane 0.2.3`, close any running Studio,

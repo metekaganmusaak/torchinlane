@@ -422,3 +422,15 @@ Map<String, Map<String, List<String>>> get listingLanguages {
   return Map.fromEntries(
       result.entries.toList()..sort((a, b) => a.key.compareTo(b.key)));
 }
+
+/// Codes `changelogs.locales` accepts: a listing language (`en`, `pt-BR`) or a
+/// native store locale (`en-GB`) that at least one store knows.
+List<String> unsupportedChangelogLanguages(Iterable<String> languages) {
+  final known = listingLanguages;
+  return languages
+      .where((l) =>
+          !known.containsKey(l) &&
+          storeLocale('ios', l) == null &&
+          storeLocale('android', l) == null)
+      .toList();
+}

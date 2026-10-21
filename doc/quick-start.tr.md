@@ -34,6 +34,13 @@ mağazanın uygulama kimliğini girin. **Ayarları kaydet** düğmesine basın.
 Var olan değerler zaten görünür; doğruysa değiştirmeyin. Yardımcı dosyalar
 güncelse dosya tamamlama düğmesi pasif olur.
 
+Anahtarları elle oluşturmak yerine terminalde `torchinlane credentials setup`
+çalıştırın: Apple ID (Hesap Sahibi veya Admin) ile giriş yapıp API anahtarını
+oluşturur ve indirir; Google tarafında tek tarayıcı girişiyle Cloud projesini,
+Play API'yi, servis hesabını ve anahtarını oluşturur, hesabı Play Console'a bu
+uygulamanın yayın izinleriyle davet eder. Play Console adresini bir kez
+yapıştırmanız istenir (geliştirici kimliği için).
+
 Mağazaya yükleme yapacağınız zaman Apple .p8 veya Google JSON dosyanızı ekleyin.
 Panel geçerli bir dosya bulduysa tekrar indirmeyin/eklemeyin. Dosyanın nereden
 alınacağı ilgili bağlantı bölümünde anlatılır. Ardından **Mağaza erişimini

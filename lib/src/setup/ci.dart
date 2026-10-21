@@ -27,7 +27,6 @@ on:
         default: true
 permissions:
   contents: read
-  id-token: write
 concurrency:
   group: torchinlane-release
   cancel-in-progress: false
@@ -41,11 +40,18 @@ jobs:
     out.writeln(
         '    runs-on: ${platform == 'ios' ? 'macos-latest' : 'ubuntu-latest'}');
     out.writeln('    timeout-minutes: 60');
+    if (platform == 'android' && wifProvider != null) {
+      // Only the keyless Google login needs an OIDC token.
+      out.writeln(
+          '    permissions:\n      contents: read\n      id-token: write');
+    }
     out.write(r'''    env:
       CI: 'true'
       TORCHINLANE_SKIP_VERSION_CHECK: '1'
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.3'

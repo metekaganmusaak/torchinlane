@@ -43,6 +43,22 @@ void main() {
     );
   }
 
+  test('malformed requests are rejected without stopping Studio', () async {
+    for (final raw in [
+      'GET /x?token=%ff HTTP/1.1\r\nHost: ${uri.authority}\r\n\r\n',
+      'GET / HTTP/1.1\r\nHost: ${uri.authority}\r\nOrigin: a\r\nOrigin: b\r\n\r\n',
+    ]) {
+      final socket = await Socket.connect(uri.host, uri.port);
+      socket.write(raw);
+      await socket.flush();
+      final reply = utf8.decode(await socket.first);
+      expect(reply, startsWith('HTTP/1.1 4'));
+      socket.destroy();
+    }
+    final (status, _) = await request('/api/state');
+    expect(status, 200);
+  });
+
   test(
       'interface preference persists across server restart without editing project settings',
       () async {

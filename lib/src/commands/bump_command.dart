@@ -12,12 +12,14 @@ class BumpCommand extends Command<int> {
   String get name => 'bump';
 
   @override
-  String get description => 'Bump pubspec.yaml version (build|patch|minor|major).';
+  String get description =>
+      'Bump pubspec.yaml version (build|patch|minor|major).';
 
   @override
   Future<int> run() async {
     final args = argResults!.rest;
-    if (args.isEmpty || !['build', 'patch', 'minor', 'major'].contains(args.first)) {
+    if (args.isEmpty ||
+        !['build', 'patch', 'minor', 'major'].contains(args.first)) {
       _logger.error('Usage: torchinlane bump build|patch|minor|major');
       return 1;
     }
@@ -33,13 +35,16 @@ class BumpCommand extends Command<int> {
     late final ProjectVersion next;
     switch (kind) {
       case 'build':
-        next = ProjectVersion(current.major, current.minor, current.patch, current.build + 1);
+        next = ProjectVersion(
+            current.major, current.minor, current.patch, current.build + 1);
         break;
       case 'patch':
-        next = ProjectVersion(current.major, current.minor, current.patch + 1, current.build + 1);
+        next = ProjectVersion(
+            current.major, current.minor, current.patch + 1, current.build + 1);
         break;
       case 'minor':
-        next = ProjectVersion(current.major, current.minor + 1, 0, current.build + 1);
+        next = ProjectVersion(
+            current.major, current.minor + 1, 0, current.build + 1);
         break;
       case 'major':
         next = ProjectVersion(current.major + 1, 0, 0, current.build + 1);

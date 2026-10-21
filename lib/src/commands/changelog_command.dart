@@ -1,9 +1,12 @@
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
+import 'package:path/path.dart' as p;
+import 'package:yaml_edit/yaml_edit.dart';
 
 import '../changelog/translator.dart';
 import '../changelog/locale_maps.dart';
+import '../store/release_notes.dart';
 import '../store/service.dart';
 import '../config/torchinlane_config.dart';
 import '../project/flutter_project.dart';
@@ -11,6 +14,8 @@ import '../shell/logger.dart';
 
 class ChangelogCommand extends Command<int> {
   ChangelogCommand({Logger logger = const Logger()}) {
+    addSubcommand(_NewCommand(logger: logger));
+    addSubcommand(_LanguagesCommand(logger: logger));
     addSubcommand(_TranslateCommand(logger: logger));
     addSubcommand(_PushCommand(logger: logger));
     addSubcommand(_ClearCommand(logger: logger));
@@ -20,16 +25,125 @@ class ChangelogCommand extends Command<int> {
   String get name => 'changelog';
 
   @override
-  String get description => 'Translate and publish store changelogs.';
+  String get description =>
+      'Release notes per version: create, choose languages, translate, publish.';
+}
+
+/// Project, config and changelogs dir shared by the subcommands.
+(FlutterProject, TorchinlaneConfig, Directory)? _load(Logger logger) {
+  final project = FlutterProject.findRoot();
+  if (project == null) {
+    logger.error('Not inside a Flutter project.');
+    return null;
+  }
+  if (!project.torchinlaneConfigFile.existsSync()) {
+    logger.error('No torchinlane.yaml found. Run `torchinlane init` first.');
+    return null;
+  }
+  final config = TorchinlaneConfig.load(project.torchinlaneConfigFile);
+  return (
+    project,
+    config,
+    Directory(p.join(project.root.path, config.changelogs.dir))
+  );
+}
+
+class _NewCommand extends Command<int> {
+  _NewCommand({Logger logger = const Logger()}) : _logger = logger;
+
+  final Logger _logger;
+
+  @override
+  String get name => 'new';
+
+  @override
+  String get description =>
+      'Create empty notes files for the pubspec version in the configured languages.';
+
+  @override
+  Future<int> run() async {
+    final loaded = _load(_logger);
+    if (loaded == null) return 1;
+    final (project, config, changelogs) = loaded;
+    final version = project.readVersionString();
+    final languages = {
+      config.changelogs.sourceLocale,
+      ...config.changelogs.locales
+    };
+    createReleaseNoteFiles(changelogs, languages, version);
+    _logger.info('Release notes for $version:');
+    for (final language in languages) {
+      final file = releaseNoteFile(changelogs, language, version)!;
+      final state = file.readAsStringSync().trim().isEmpty ? 'empty' : 'filled';
+      _logger
+          .info('  ${p.relative(file.path, from: project.root.path)} ($state)');
+    }
+    _logger.info(
+        'Languages come from torchinlane.yaml; change them with `torchinlane changelog languages`.');
+    return 0;
+  }
+}
+
+class _LanguagesCommand extends Command<int> {
+  _LanguagesCommand({Logger logger = const Logger()}) : _logger = logger;
+
+  final Logger _logger;
+
+  @override
+  String get name => 'languages';
+
+  @override
+  String get invocation => 'torchinlane changelog languages [en,tr,de]';
+
+  @override
+  String get description =>
+      'Show or set the release note languages (changelogs.locales).';
+
+  @override
+  Future<int> run() async {
+    final loaded = _load(_logger);
+    if (loaded == null) return 1;
+    final (project, config, _) = loaded;
+    final rest = argResults!.rest;
+    if (rest.isEmpty) {
+      _logger.info(config.changelogs.locales.join(','));
+      return 0;
+    }
+    final languages = {
+      config.changelogs.sourceLocale,
+      ...rest
+          .expand((a) => a.split(','))
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty)
+    }.toList();
+    final unsupported = unsupportedChangelogLanguages(languages);
+    if (unsupported.isNotEmpty) {
+      _logger.error(
+          'Unsupported language: ${unsupported.join(', ')}. See `torchinlane store languages`.');
+      return 1;
+    }
+    final file = project.torchinlaneConfigFile;
+    final editor = YamlEditor(file.readAsStringSync());
+    if (editor.parseAt(['changelogs'],
+            orElse: () => wrapAsYamlNode(null)).value ==
+        null) {
+      editor.update(['changelogs'], {'locales': languages});
+    } else {
+      editor.update(['changelogs', 'locales'], languages);
+    }
+    file.writeAsStringSync(editor.toString());
+    _logger.success('Release note languages: ${languages.join(',')}');
+    return 0;
+  }
 }
 
 class _TranslateCommand extends Command<int> {
   _TranslateCommand({Logger logger = const Logger()}) : _logger = logger {
     argParser
-      ..addOption('from', help: 'Source locale.')
+      ..addOption('from', help: 'Source language.')
       ..addOption('text', help: 'Source text (overrides reading from file).')
       ..addFlag('overwrite',
-          help: 'Overwrite existing non-empty locale files.', negatable: false);
+          help: 'Overwrite existing non-empty notes.', negatable: false);
   }
 
   final Logger _logger;
@@ -39,46 +153,42 @@ class _TranslateCommand extends Command<int> {
 
   @override
   String get description =>
-      'Translate source changelog into all configured locales via Claude API.';
+      'Translate this version\'s source notes into the configured languages via Claude API.';
 
   @override
   Future<int> run() async {
-    final project = FlutterProject.findRoot();
-    if (project == null) {
-      _logger.error('Not inside a Flutter project.');
-      return 1;
-    }
-    if (!project.torchinlaneConfigFile.existsSync()) {
-      _logger.error('No torchinlane.yaml found. Run `torchinlane init` first.');
-      return 1;
-    }
-
-    final config = TorchinlaneConfig.load(project.torchinlaneConfigFile);
+    final loaded = _load(_logger);
+    if (loaded == null) return 1;
+    final (project, config, changelogs) = loaded;
+    final version = project.readVersionString();
     final sourceLocale =
         (argResults!['from'] as String?) ?? config.changelogs.sourceLocale;
     final overwrite = argResults!['overwrite'] as bool;
 
-    String sourceText;
-    final explicitText = argResults!['text'] as String?;
-    if (explicitText != null) {
-      sourceText = explicitText;
-    } else {
-      final sourceFile = File(
-          '${project.root.path}/${config.changelogs.dir}/$sourceLocale/release_notes.txt');
-      if (!sourceFile.existsSync() ||
-          sourceFile.readAsStringSync().trim().isEmpty) {
-        _logger.error(
-            'Source changelog is empty: ${sourceFile.path}. Fill it in or pass --text.');
-        return 1;
-      }
-      sourceText = sourceFile.readAsStringSync().trim();
+    File target(String language) =>
+        releaseNoteFile(changelogs, language, version) ??
+        File(p.join(changelogs.path, language, '${versionName(version)}.txt'));
+
+    final sourceText = (argResults!['text'] as String?)?.trim() ??
+        releaseNoteText(changelogs, sourceLocale, version);
+    if (sourceText.isEmpty) {
+      _logger.error(
+          'No $sourceLocale notes for $version: fill ${p.relative(target(sourceLocale).path, from: project.root.path)} or pass --text.');
+      return 1;
     }
 
-    final targets =
-        config.changelogs.locales.where((l) => l != sourceLocale).toList();
+    final targets = config.changelogs.locales
+        .where((l) => l != sourceLocale)
+        .where(
+            (l) => overwrite || releaseNoteText(changelogs, l, version).isEmpty)
+        .toList();
+    if (targets.isEmpty) {
+      _logger.success('Every configured language already has notes.');
+      return 0;
+    }
 
     _logger.info(
-        'Translating from "$sourceLocale" into ${targets.length} locales via Claude API...');
+        'Translating $version notes from "$sourceLocale" into ${targets.join(', ')} via Claude API...');
     final translator = ChangelogTranslator();
     try {
       final translations = await translator.translate(
@@ -86,31 +196,15 @@ class _TranslateCommand extends Command<int> {
         sourceLocale: sourceLocale,
         targetLocales: targets,
       );
-
-      var written = 0;
-      var skipped = 0;
       for (final entry in translations.entries) {
-        final file = File(
-            '${project.root.path}/${config.changelogs.dir}/${entry.key}/release_notes.txt');
-        if (file.existsSync() &&
-            file.readAsStringSync().trim().isNotEmpty &&
-            !overwrite) {
-          skipped++;
-          continue;
-        }
-        file.createSync(recursive: true);
-        file.writeAsStringSync(entry.value.trim());
-        written++;
+        target(entry.key)
+          ..createSync(recursive: true)
+          ..writeAsStringSync('${entry.value.trim()}\n');
       }
-
-      // Ensure source locale file itself is up to date.
-      final sourceFile = File(
-          '${project.root.path}/${config.changelogs.dir}/$sourceLocale/release_notes.txt');
-      sourceFile.createSync(recursive: true);
-      sourceFile.writeAsStringSync(sourceText);
-
-      _logger.success(
-          'Wrote $written locale files (skipped $skipped already-filled files).');
+      target(sourceLocale)
+        ..createSync(recursive: true)
+        ..writeAsStringSync('$sourceText\n');
+      _logger.success('Wrote ${translations.length} notes files.');
       return 0;
     } catch (e) {
       _logger.error(e.toString());
@@ -196,34 +290,29 @@ class _ClearCommand extends Command<int> {
   String get name => 'clear';
 
   @override
-  String get description => 'Clear all changelog files (post-release cleanup).';
+  String get description =>
+      'Empty this version\'s notes files in every language (post-release cleanup).';
 
   @override
   Future<int> run() async {
-    final project = FlutterProject.findRoot();
-    if (project == null) {
-      _logger.error('Not inside a Flutter project.');
-      return 1;
-    }
-    final config = TorchinlaneConfig.load(project.torchinlaneConfigFile);
-    final directory =
-        Directory('${project.root.path}/${config.changelogs.dir}');
-    if (!directory.existsSync()) {
+    final loaded = _load(_logger);
+    if (loaded == null) return 1;
+    final (project, _, changelogs) = loaded;
+    if (!changelogs.existsSync()) {
       _logger.error('No changelogs directory found.');
       return 1;
     }
-
+    final version = project.readVersionString();
     var cleared = 0;
-    for (final entity in directory.listSync()) {
-      if (entity is! Directory) continue;
-      final file = File('${entity.path}/release_notes.txt');
-      if (file.existsSync()) {
-        file.writeAsStringSync('');
-        cleared++;
-      }
+    for (final entity in changelogs.listSync().whereType<Directory>()) {
+      final file =
+          releaseNoteFile(changelogs, p.basename(entity.path), version);
+      if (file == null) continue;
+      file.writeAsStringSync('');
+      cleared++;
     }
 
-    _logger.success('Cleared $cleared changelog files.');
+    _logger.success('Cleared $cleared notes files for $version.');
     return 0;
   }
 }

@@ -131,7 +131,7 @@ class _StoreAction extends Command<int> {
       final notes = changelogs == null
           ? null
           : listingReleaseNotes(changelogs, config!.changelogs.sourceLocale,
-              project.readVersion().toString(), listing.languages());
+              project.readVersionString(), listing.languages());
       final counts = listing.generate(platforms,
           from: args['from'] as String,
           dryRun: args['dry-run'] as bool,
@@ -142,7 +142,7 @@ class _StoreAction extends Command<int> {
           .join('\n'));
       if (notes != null) {
         stdout.writeln(
-            'Release notes ${project.readVersion()}: ${notes.length} languages from ${config!.changelogs.dir}/');
+            'Release notes ${project.readVersionString()}: ${notes.length} languages from ${config!.changelogs.dir}/');
       }
       return 0;
     }
@@ -151,7 +151,7 @@ class _StoreAction extends Command<int> {
       final errors = content.validate(platforms, scope: scope);
       if (changelogs != null && (scope == 'all' || scope == 'notes')) {
         errors.addAll(releaseNoteErrors(
-            changelogs, project.readVersion().toString(), platforms));
+            changelogs, project.readVersionString(), platforms));
       }
       for (final e in errors) {
         stderr.writeln(e);

@@ -91,8 +91,8 @@ class VersionCheck {
   }
 
   void _warn(String latest) {
-    _logger.info(
-        'A newer torchinlane is available: $packageVersion -> $latest');
+    _logger
+        .info('A newer torchinlane is available: $packageVersion -> $latest');
     _logger.info('Upgrade the CLI, then re-sync this project:');
     _logger.info('  dart pub global activate torchinlane');
     _logger.info('  torchinlane update');

@@ -33,11 +33,7 @@ class FastlaneScaffolder {
       }),
       'ios/fastlane/Fastfile': renderTemplate(
         _withLanes(iosFastfileTemplate, iosStoreLanes),
-        {
-          'asc_key_id': ios.ascKeyId,
-          'asc_issuer_id': ios.ascIssuerId,
-          'source_locale': sourceLocale,
-        },
+        {},
         flags: {'firebase': ios.firebaseCrashlytics},
       ),
       'android/fastlane/Appfile': renderTemplate(androidAppfileTemplate, {
@@ -53,13 +49,16 @@ class FastlaneScaffolder {
           .convert({'ios': appStoreLocaleMap, 'android': googlePlayLocaleMap}),
       'scripts/build.sh': renderTemplate(buildScriptTemplate, {
         'app_name': _shellDouble(appName),
-        'source_locale': _shellDouble(sourceLocale),
-        'changelogs_dir': _shellDouble(changelogsDir),
         'ios_firebase_app_id': _shellDouble(ios.firebaseAppId),
         'android_firebase_app_id': _shellDouble(android.firebaseAppId),
       }),
     };
   }
+
+  String _xml(String value) => value
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;');
 
   String _shellDouble(String value) => value
       .replaceAll('\\', r'\\')
@@ -75,12 +74,14 @@ class FastlaneScaffolder {
   /// The subset of [managedFiles] paths that must be executable.
   static const executablePaths = {'scripts/build.sh'};
 
+  /// [locales] are the release note languages; only [sourceLocale] when null.
   void scaffold({
     required String appName,
     required IosConfig ios,
     required AndroidConfig android,
     required String sourceLocale,
     String changelogsDir = 'changelogs',
+    List<String>? locales,
   }) {
     final root = project.root.path;
 
@@ -99,17 +100,14 @@ class FastlaneScaffolder {
 
     final exportOptions = File('$root/ios/ExportOptions.plist');
     if (!exportOptions.existsSync()) {
-      _write(exportOptions.path,
-          renderTemplate(exportOptionsPlistTemplate, {'team_id': ios.teamId}));
+      _write(
+          exportOptions.path,
+          renderTemplate(
+              exportOptionsPlistTemplate, {'team_id': _xml(ios.teamId)}));
     }
 
-    for (final locale in defaultLocales) {
-      final file = File('$root/$changelogsDir/$locale/release_notes.txt');
-      if (!file.existsSync()) {
-        file.createSync(recursive: true);
-      }
-    }
-
+    // Release note folders are created per version for the chosen languages
+    // only (`torchinlane changelog new`), not for every store language here.
     final configFile = project.torchinlaneConfigFile;
     configFile.writeAsStringSync(TorchinlaneConfig.render(
       appName: appName,
@@ -117,6 +115,7 @@ class FastlaneScaffolder {
       android: android,
       changelogsDir: changelogsDir,
       sourceLocale: sourceLocale,
+      locales: locales,
     ));
 
     _updateGitignore(root, ios, android);

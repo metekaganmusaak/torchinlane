@@ -5,10 +5,12 @@ import 'package:args/command_runner.dart';
 import '../changelog/locale_maps.dart';
 import '../project/flutter_project.dart';
 import '../setup/credentials.dart';
+import '../setup/store_access.dart';
 import '../store/service.dart';
 
 class CredentialsCommand extends Command<int> {
   CredentialsCommand() {
+    addSubcommand(_Setup());
     addSubcommand(_Import());
     addSubcommand(_Verify());
     addSubcommand(_Google());
@@ -17,7 +19,53 @@ class CredentialsCommand extends Command<int> {
   String get name => 'credentials';
   @override
   String get description =>
-      'Import/reuse credentials, verify app access, bootstrap Google Cloud.';
+      'Set up, import or verify App Store Connect and Google Play access.';
+}
+
+class _Setup extends Command<int> {
+  _Setup() {
+    argParser
+      ..addOption('platform', defaultsTo: 'ios,android')
+      ..addOption('apple-id',
+          help: 'Apple ID (Account Holder/Admin) that creates the API key.')
+      ..addOption('apple-role',
+          allowed: ['app-manager', 'admin'],
+          defaultsTo: 'app-manager',
+          help:
+              'Role of the created key; admin is needed to create signing certificates.')
+      ..addOption('key-file',
+          help:
+              'Use a downloaded AuthKey_<KEYID>.p8 instead of creating a key.')
+      ..addOption('project-id',
+          help: 'Google Cloud project to use (default: create one).')
+      ..addOption('developer-id',
+          help: 'Play Console developer ID or any Play Console URL.')
+      ..addFlag('open',
+          defaultsTo: true, help: 'Open setup pages in the browser.')
+      ..addFlag('verify',
+          defaultsTo: true, help: 'Check app access afterwards.');
+  }
+  @override
+  String get name => 'setup';
+  @override
+  String get description =>
+      'Create the App Store Connect API key and the Google Play service account, grant access and save them.';
+  @override
+  Future<int> run() async {
+    final project = FlutterProject.findRoot();
+    if (project == null) throw StateError('Not inside a Flutter project');
+    final args = argResults!;
+    return StoreAccessSetup(project).run(
+        parsePlatforms(args['platform'] as String),
+        StoreAccessOptions(
+            appleId: args['apple-id'] as String?,
+            appleRole: args['apple-role'] == 'admin' ? 'ADMIN' : 'APP_MANAGER',
+            keyFile: args['key-file'] as String?,
+            projectId: args['project-id'] as String?,
+            developerId: args['developer-id'] as String?,
+            openBrowser: args['open'] as bool,
+            verify: args['verify'] as bool));
+  }
 }
 
 class _Import extends Command<int> {
@@ -248,8 +296,8 @@ class _Google extends Command<int> {
     }
     stdout.writeln('Service account: $email');
     stdout.writeln(
-        'One-time Play Console step: Users and permissions → invite this email and grant app/release access.');
-    stdout.writeln('https://play.google.com/console');
+        'Grant it Play Console access: torchinlane credentials setup --platform android '
+        '(or Play Console → Users and permissions → invite this email).');
     return 0;
   }
 }

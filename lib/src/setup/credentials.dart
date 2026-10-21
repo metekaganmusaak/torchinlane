@@ -6,6 +6,24 @@ import '../config/torchinlane_config.dart';
 import '../project/flutter_project.dart';
 import '../scaffold/fastlane_scaffolder.dart';
 
+/// Writes a secret so it is never readable by other users, not even briefly:
+/// the file is created empty and restricted to 0600 before any byte is written.
+void writeSecretFile(File file, List<int> bytes) {
+  file.parent.createSync(recursive: true);
+  if (FileSystemEntity.isLinkSync(file.path)) {
+    throw StateError(
+        'Refusing to write a secret through a symlink: ${file.path}');
+  }
+  if (!Platform.isWindows) {
+    file.writeAsBytesSync(const [], flush: true);
+    final result = Process.runSync('chmod', ['600', file.path]);
+    if (result.exitCode != 0) {
+      throw StateError('Cannot restrict ${file.path}: ${result.stderr}');
+    }
+  }
+  file.writeAsBytesSync(bytes, flush: true);
+}
+
 class Credentials {
   Credentials(this.project);
   final FlutterProject project;
@@ -17,7 +35,13 @@ class Credentials {
         throw FormatException('Expected an Apple .p8 PKCS#8 private key.');
       }
     } else {
-      final data = jsonDecode(contents) as Map<String, dynamic>;
+      final Map<String, dynamic> data;
+      try {
+        data = jsonDecode(contents) as Map<String, dynamic>;
+      } catch (_) {
+        // The decoder's message quotes the input, which may hold the private key.
+        throw FormatException('Google credential is not a JSON object.');
+      }
       final type = data['type'];
       if (!['service_account', 'external_account', 'authorized_user']
           .contains(type)) {
@@ -58,21 +82,25 @@ class Credentials {
         (!RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(profile) || home == null)) {
       throw ArgumentError('Invalid profile name/home');
     }
-    final target = File(profile == null
+    final target = File(p.normalize(profile == null
         ? p.absolute(project.root.path, configured)
-        : '$home/.torchinlane/credentials/$profile/${platform == 'ios' ? 'api_key.p8' : 'google.json'}');
-    target.parent.createSync(recursive: true);
+        : '$home/.torchinlane/credentials/$profile/${platform == 'ios' ? 'api_key.p8' : 'google.json'}'));
+    // A cloned repository's torchinlane.yaml must not choose where keys go.
+    final store = home == null ? null : p.join(home, '.torchinlane');
+    if (!p.isWithin(project.root.path, target.path) &&
+        (store == null || !p.isWithin(store, target.path))) {
+      throw StateError(
+          'Credential path ${target.path} is outside the project and ~/.torchinlane; use --profile or a project path.');
+    }
     if (target.existsSync() && target.readAsStringSync() != contents) {
       throw StateError(
           'Credential already exists at ${target.path}; choose another profile/path to rotate it.');
     }
-    target.writeAsStringSync(contents);
-    if (!Platform.isWindows) {
-      Process.runSync('chmod', ['600', target.path]);
-      if (profile != null) {
-        Process.runSync('chmod', ['700', target.parent.path]);
-      }
+    target.parent.createSync(recursive: true);
+    if (profile != null && !Platform.isWindows) {
+      Process.runSync('chmod', ['700', target.parent.path]);
     }
+    writeSecretFile(target, utf8.encode(contents));
     final editor = YamlEditor(project.torchinlaneConfigFile.readAsStringSync());
     editor.update([
       platform == 'ios' ? 'ios' : 'android',

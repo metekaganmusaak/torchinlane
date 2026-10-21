@@ -1,12 +1,13 @@
 import 'package:test/test.dart';
 import 'package:torchinlane/src/changelog/locale_maps.dart';
-import 'package:torchinlane/src/config/torchinlane_config.dart';
 import 'package:torchinlane/src/store/service.dart';
 
 void main() {
-  test('default changelog folders use store listing language codes', () {
-    expect(defaultLocales.where((l) => !listingLanguages.containsKey(l)),
+  test('changelog languages accept listing codes and native store locales', () {
+    expect(unsupportedChangelogLanguages(['en', 'pt-BR', 'zh-Hans', 'en-GB']),
         isEmpty);
+    expect(unsupportedChangelogLanguages(['tr', 'klingon', '../x']),
+        ['klingon', '../x']);
   });
   test('old fastlane is stopped only when newer Apple locales are uploaded',
       () {
