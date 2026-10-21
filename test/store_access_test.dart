@@ -7,7 +7,9 @@ import 'package:test/test.dart';
 import 'package:torchinlane/src/setup/apple_api_key.dart';
 import 'package:torchinlane/src/setup/google_play_setup.dart';
 
-const _p8 = '-----BEGIN PRIVATE KEY-----\nMIGT\n-----END PRIVATE KEY-----\n';
+import 'test_project.dart';
+
+const _p8 = fakeP8;
 
 void main() {
   group('Apple', () {

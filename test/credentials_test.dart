@@ -74,8 +74,7 @@ void main() {
   });
   test('keys are written 0600 and never outside the project or ~/.torchinlane',
       () {
-    final file = Credentials(project).import(
-        'ios', '-----BEGIN PRIVATE KEY-----\nX\n-----END PRIVATE KEY-----\n');
+    final file = Credentials(project).import('ios', fakeP8);
     if (!Platform.isWindows) {
       expect(file.statSync().mode & 0x1ff, 0x180);
     }

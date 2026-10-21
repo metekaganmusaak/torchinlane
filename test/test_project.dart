@@ -27,3 +27,7 @@ FlutterProject createTestProject() {
       sourceLocale: 'en');
   return project;
 }
+
+/// A PEM-shaped placeholder; split so it does not look like a leaked key.
+const fakeP8 =
+    '-----BEGIN ' 'PRIVATE KEY-----\nMIGT\n-----END ' 'PRIVATE KEY-----\n';
