@@ -10,6 +10,7 @@ import '../store/release_notes.dart';
 import '../config/torchinlane_config.dart';
 import '../scaffold/templates.dart';
 import '../project/flutter_project.dart';
+import '../project/crashlytics_symbols.dart';
 import '../project/purpose_strings.dart';
 import '../shell/logger.dart';
 import '../shell/process_runner.dart';
@@ -150,11 +151,10 @@ class DeployCommand extends Command<int> {
         }
         androidSteps.add(_Step('flutter', args, cwd: root));
       }
-      final lane =
-          target == 'production' ? 'deploy_production' : 'deploy_internal';
-      androidSteps
-          .add(_Step('fastlane', [lane], cwd: '$root/android', env: env));
     }
+    final androidUpload = _Step('fastlane',
+        [target == 'production' ? 'deploy_production' : 'deploy_internal'],
+        cwd: '$root/android', env: env);
 
     final iosSteps = <_Step>[];
     if (buildIos) {
@@ -193,7 +193,11 @@ class DeployCommand extends Command<int> {
     final failedPlatforms = [...credentialFailures];
     if (buildAndroid && !credentialFailures.contains('android')) {
       _logger.info('\n--- Android ---');
-      if (!await _runSteps(androidSteps, dryRun: dryRun)) {
+      final built = await _runSteps(androidSteps, dryRun: dryRun);
+      if (built && !uploadOnly) {
+        await _uploadAndroidSymbols(project, config, dryRun: dryRun);
+      }
+      if (!built || !await _runSteps([androidUpload], dryRun: dryRun)) {
         failedPlatforms.add('android');
       }
     }
@@ -252,6 +256,69 @@ class DeployCommand extends Command<int> {
       }
     }
     return true;
+  }
+
+  /// Uploads the obfuscated build's Android Dart symbols to Crashlytics.
+  /// Never fails the deploy: on any problem it warns with the manual command.
+  Future<void> _uploadAndroidSymbols(
+      FlutterProject project, TorchinlaneConfig config,
+      {required bool dryRun}) async {
+    final root = project.root;
+    if (!config.obfuscate) {
+      _logger.info('Crashlytics symbols: obfuscate is off; skipping.');
+      return;
+    }
+    if (!usesAndroidCrashlytics(root)) {
+      _logger
+          .info('Crashlytics symbols: no Crashlytics in this app; skipping.');
+      return;
+    }
+    final packageName = config.android.packageName;
+    final appId = androidFirebaseAppId(root,
+        packageName: packageName, configured: config.android.firebaseAppId);
+    final debugInfo = config.splitDebugInfo;
+    if (appId == null || appId.isEmpty) {
+      _logger.info('WARNING: Crashlytics symbols not uploaded: no Firebase app '
+          'id for $packageName (android/app/google-services.json or '
+          'android.firebase_app_id in torchinlane.yaml).');
+      return;
+    }
+    _logger.info('\$ firebase crashlytics:symbols:upload --app=$appId '
+        '<temp dir with $debugInfo/$androidSymbolsGlob>');
+    if (dryRun) return;
+
+    final debugDir = Directory(
+        debugInfo.startsWith('/') ? debugInfo : '${root.path}/$debugInfo');
+    final symbols = androidSymbolFiles(debugDir);
+    if (symbols.isEmpty) {
+      _logger.info('WARNING: Crashlytics symbols not uploaded: no '
+          '$androidSymbolsGlob in $debugInfo.');
+      return;
+    }
+    final uploadDir =
+        Directory.systemTemp.createTempSync('torchinlane_symbols');
+    try {
+      for (final file in symbols) {
+        file.copySync('${uploadDir.path}/${file.uri.pathSegments.last}');
+      }
+      final result = await runStreamed('firebase',
+          ['crashlytics:symbols:upload', '--app=$appId', uploadDir.path],
+          workingDirectory: root.path,
+          environment: Toolchain(logger: _logger).augmentedEnvironment());
+      if (result.success) {
+        _logger.success('Android Dart symbols uploaded to Crashlytics.');
+        return;
+      }
+      _logger.info('WARNING: Crashlytics symbol upload failed '
+          '(exit ${result.exitCode}).');
+    } catch (e) {
+      _logger.info('WARNING: Crashlytics symbol upload failed: $e');
+    } finally {
+      uploadDir.deleteSync(recursive: true);
+    }
+    _logger.info('The deploy continues. Upload them later (firebase login '
+        'first if needed), in ${root.path}:\n'
+        '  ${manualSymbolUploadCommand(appId, debugInfo)}');
   }
 
   /// Apple rejects a build lacking a purpose string only after the upload,

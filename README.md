@@ -365,6 +365,12 @@ uploads. The Flutter `pubspec.yaml` version selects the Apple version and Google
 version code. Store JSON notes, when supplied, override legacy changelog notes
 for the same release. `--skip-release-notes` skips both sources of release notes.
 
+With `build.obfuscate: true` and Crashlytics in the app (`firebase_crashlytics` in pubspec or the Crashlytics
+Gradle plugin), `deploy` uploads the Android Dart symbols (`app.android-*.symbols` from `split_debug_info`) with
+`firebase crashlytics:symbols:upload` after the Android build. The app ID is `android.firebase_app_id` or the
+package's `mobilesdk_app_id` in `android/app/google-services.json`. A failed upload (no Firebase CLI, not
+logged in, network) only prints a warning and the command to retry. iOS is symbolicated from dSYMs.
+
 | Flag | Behavior |
 | --- | --- |
 | `--platform` | `ios`, `android`, or `ios,android` |

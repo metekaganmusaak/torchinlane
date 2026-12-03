@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+- `deploy` uploads Android Dart symbols to Crashlytics after an obfuscated Android build, like `scripts/build.sh`
+  does: only `app.android-*.symbols` (iOS uses dSYMs), app ID from `android.firebase_app_id` or
+  `android/app/google-services.json`. Skipped when obfuscation is off or the app has no Crashlytics; a failed
+  upload warns with the retry command and does not fail the deploy. `--dry-run` prints the command.
+
 ## 0.4.0
 
 Run `torchinlane update -y` in each app: the Fastfiles, ChangelogHelper and `scripts/build.sh` changed.
